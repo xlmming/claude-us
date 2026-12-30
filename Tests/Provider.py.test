@@ -1,0 +1,25 @@
+from pathlib import Path
+import json,sys,tempfile
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'Maintenance'))
+from Provider import update
+with tempfile.TemporaryDirectory() as tmp:
+    p=Path(tmp)/'settings.json'
+    gate=Path(tmp)/'test gate'
+    profile=Path(tmp)/'Code US Profile'
+    item={'driver':'claudeAgent','enabled':True,'config':{'binaryPath':str(gate)}}
+    before=json.dumps({'providerInstances':{'other':{'key':'untouched'},'claudeAgent':item},'custom':'其他'},indent=2,ensure_ascii=False).encode()
+    p.write_bytes(before)
+    p.chmod(0o600)
+    update(p,gate,profile,True,preview=True)
+    assert p.read_bytes()==before
+    update(p,gate,profile,True)
+    after=json.loads(p.read_bytes())
+    assert after['providerInstances']['claudeAgent']['config'].pop('homePath')==str(profile)
+    assert after==json.loads(before)
+    for action,target in [(True,profile),(False,Path(tmp)/'unrelated')]:
+        try:update(p,gate,target,action)
+        except ValueError:continue
+        raise AssertionError
+    update(p,gate,profile,False)
+    assert p.read_bytes()==before
+    print('PASS provider preview, single field diff, collision prevention, exact rollback')

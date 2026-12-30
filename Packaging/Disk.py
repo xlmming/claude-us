@@ -1,0 +1,22 @@
+import os
+base=os.environ['TMPBUILD']
+format="UDZO"
+filesystem="HFS+"
+size="36m"
+compression_level=9
+files=[os.path.join(base,"Claude US.app")]
+symlinks={"Applications":"/Applications"}
+icon=os.path.join(base,"ClaudeUS.icns")
+background=os.path.join(base,"Install.png")
+window_rect=((210,155),(660,406))
+icon_size=108
+text_size=14
+show_status_bar=False
+show_toolbar=False
+show_sidebar=False
+show_pathbar=False
+show_tab_view=False
+show_icon_preview=False
+arrange_by=None
+icon_locations={"Claude US.app":(175,201),"Applications":(485,201)}
+default_view='icon-view'

@@ -1,0 +1,222 @@
+var simulateConfirm=false
+var simulateRefusal=false
+extension Controller {
+    func exercise() {
+        Task { @MainActor in
+            func waitMS(_ n:UInt64) async {try? await Task.sleep(nanoseconds:n*1_000_000)}
+            @MainActor func expect(_ st:Stage,_ label:String) {
+                guard self.model.stage==st else {print("FAIL",label,st,self.model.stage,self.model.detail);exit(9)}
+                print("PASS",label)
+            }
+            @MainActor func waitFor(_ stage:Stage) async {
+                for _ in 0..<90 {
+                    if self.model.stage==stage && !self.model.probing {return}
+                    await waitMS(100)
+                }
+            }
+            @MainActor func render(_ label:String) {
+                let v=NSHostingView(rootView:PanelView(model:self.model))
+                let win=NSWindow(contentRect:NSRect(x:0,y:0,width:420,height:510),styleMask:[.borderless],backing:.buffered,defer:false)
+                win.contentView=v
+                v.layoutSubtreeIfNeeded()
+                win.setContentSize(v.fittingSize)
+                v.layoutSubtreeIfNeeded()
+                guard let rep=v.bitmapImageRepForCachingDisplay(in:v.bounds) else {exit(8)}
+                v.cacheDisplay(in:v.bounds,to:rep)
+                try! rep.representation(using:.png,properties:[:])!.write(to:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(label+".png"))
+            }
+            guard storage.path.contains("claudeus-release."), bundleID.hasPrefix("local.claudeus.fixture."),self.liveApps.isEmpty else {exit(70)}
+            expect(.idle,"watch only")
+            self.model.recheck()
+            await waitFor(.idle)
+            expect(.idle,"manual check does not launch")
+            guard self.model.checked != nil, self.liveApps.isEmpty else {exit(11)}
+            guard self.cli.warning==nil, self.model.codeProfile==CodeProfile.name, self.cliOK != nil, self.model.codeDetail.contains("黎明 Code 入口一致") else {
+                print("CLI CHECK ERROR",self.model.codeDetail);exit(23)
+            }
+            print("PASS manual check includes CLI while idle")
+            let idleCount=probes
+            self.lastProbeStart=nil
+            self.scheduled()
+            await waitMS(250)
+            guard probes==idleCount else {exit(40)}
+            let version=try! selectedVersion()
+            let id=try! CodeProfile.identity()
+            try! CodeResult(at:Date(),version:version,error:"early-private-fixture",attempts:0).save()
+            self.checkLocal()
+            guard self.model.entryFailed,self.model.codeStage.issue,!self.model.entryDetail.contains("early-private-fixture") else {exit(41)}
+            print("PASS idle timer sends nothing, pre-profile failure visible and redacted")
+            fixtureActive=true
+            self.checkLocal()
+            await waitFor(.idle)
+            let activeCount=probes
+            guard activeCount==idleCount+1 else {exit(42)}
+            for i in 1...2 {
+                try! CodeResult(at:Date(),version:version,error:nil,attempts:i,directoryID:id).save()
+                self.checkLocal()
+                guard self.model.codeStage == .live, !self.model.entryFailed else {exit(43)}
+            }
+            try! CodeResult(at:Date(),version:version,error:"fixture launch failure",attempts:1,directoryID:id).save()
+            self.checkLocal()
+            guard self.model.entryFailed,self.model.codeStage.issue, self.model.entryDetail.contains("fixture launch failure") else {exit(44)}
+            self.scheduled()
+            await waitMS(250)
+            guard probes==activeCount else {exit(45)}
+            self.lastProbeStart = .now.advanced(by:.seconds(-60))
+            self.scheduled()
+            await waitFor(.idle)
+            guard probes==activeCount+1,self.model.entryFailed,self.model.codeStage.issue,
+                  self.model.entryDetail.contains("fixture launch failure"), self.model.codeDetail.contains("复查通过") else {exit(46)}
+            print("PASS record-only changes coalesced, 60s check kept, launch error retained")
+            render("probe-and-entry")
+            try! CodeResult(at:Date(),version:version,error:nil,attempts:1,directoryID:id).save()
+            self.checkLocal()
+            guard !self.model.entryFailed,self.model.codeStage == .live else {exit(47)}
+            try! FileManager.default.removeItem(at:lastCodeCheck)
+            fixtureActive=false
+            self.checkLocal()
+            let sleeper=Process()
+            sleeper.executableURL=versions.appendingPathComponent("0.0.7")
+            sleeper.arguments=["10"]
+            try! sleeper.run()
+            await waitMS(250)
+            self.checkLocal()
+            guard self.model.codeStage == .unverified else {print(self.model.codeDetail);exit(24)}
+            sleeper.terminate()
+            await waitMS(300)
+            self.checkLocal()
+            guard self.model.codeStage == .idle else {exit(25)}
+            print("PASS other native CLI version detected")
+            self.userAction()
+            await waitFor(.approval)
+            expect(.approval,"new version requires consent")
+            self.userAction()
+            await waitFor(.live)
+            expect(.live,"signed launch")
+            guard self.model.flags?.all==true,self.instance != nil else {exit(12)}
+            render("normal")
+            self.networkChanged()
+            guard self.model.checked==nil,self.model.flags==nil else {exit(13)}
+            expect(.checking,"match cleared immediately")
+            await waitFor(.live)
+            expect(.live,"recovered")
+            probeFails=true
+            let before=probes
+            self.lastProbeStart = .now.advanced(by:.seconds(-60))
+            self.scheduled()
+            await waitFor(.warning)
+            expect(.warning,"mismatched IP")
+            guard self.model.checked==nil else {exit(14)}
+            probeFails=false
+            await waitFor(.live)
+            expect(.live,"retry restored")
+            guard probes==before+2 else {exit(15)}
+            self.model.recheck()
+            self.networkChanged()
+            await waitMS(350)
+            expect(.checking,"stale completion ignored")
+            await waitFor(.live)
+            expect(.live,"rechecked after simulated wake")
+            guard let old=self.liveApps.first,old.bundleIdentifier==bundleID else {exit(16)}
+            old.terminate()
+            await waitFor(.idle)
+            expect(.idle,"clean exit")
+            let cfg=NSWorkspace.OpenConfiguration()
+            cfg.activates=false
+            let target=try! Target.locate()
+            guard target.url.lastPathComponent=="FlagCheck.app" else {exit(17)}
+            let outside=try! await NSWorkspace.shared.openApplication(at:target.url,configuration:cfg)
+            await waitFor(.unverified)
+            expect(.unverified,"external relaunch")
+            guard self.model.canReopen && self.model.flags==nil else {exit(18)}
+            render("outside")
+            self.userAction()
+            await waitMS(350)
+            guard !outside.isTerminated else {exit(19)}
+            expect(.unverified,"cancel keeps process")
+            simulateConfirm=true
+            simulateRefusal=true
+            self.userAction()
+            await waitFor(.warning)
+            guard !outside.isTerminated else {exit(20)}
+            expect(.warning,"exit timeout preserves process")
+            simulateRefusal=false
+            self.userAction()
+            await waitFor(.live)
+            guard outside.isTerminated, let managed=self.managed,managed.bundleIdentifier==bundleID else {exit(21)}
+            expect(.live,"confirmed graceful relaunch")
+            managed.terminate()
+            await waitFor(.idle)
+            expect(.idle,"final clean exit")
+            self.userAction()
+            self.networkChanged()
+            await waitMS(350)
+            guard self.liveApps.isEmpty else {exit(22)}
+            expect(.warning,"network change cancels launch")
+            let settings=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".lm/userdata/settings.json")
+            guard self.cli.connection.contains("已指定相同目录") else {exit(29)}
+            for value in [nil, "", "  "] as [String?] {
+                var config = ["binaryPath":cliEntry.path]
+                config["homePath"] = value
+                let fixture = ["providerInstances":["claudeAgent":["driver":"claudeAgent","config":config] as [String:Any]]]
+                let data = try! JSONSerialization.data(withJSONObject:fixture)
+                try! data.write(to:settings,options:.atomic)
+                self.checkLocal()
+                guard self.cli.warning==nil, self.cli.connection.contains("目录由入口指定"),
+                      self.model.codeProfile == CodeProfile.name, (try? Data(contentsOf:settings)) == data else {exit(30)}
+            }
+            print("PASS omitted or empty provider home accepted with unchanged settings")
+            let autoConnect = ["providerInstances":["claudeAgent":["driver":"claudeAgent","enabled":true,"config":[:] as [String:Any]] as [String:Any]]]
+            try! JSONSerialization.data(withJSONObject:autoConnect).write(to:settings,options:.atomic)
+            self.checkLocal()
+            guard self.cli.warning==nil, self.cli.connection.contains("黎明 Code 自动接入"),
+                  self.model.codeProfile == CodeProfile.name else {exit(32)}
+            let shadowDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/local",isDirectory:true)
+            try! FileManager.default.createDirectory(at:shadowDir,withIntermediateDirectories:true)
+            let shadowFile = shadowDir.appendingPathComponent("claude")
+            try! Data("shadow".utf8).write(to:shadowFile)
+            self.checkLocal()
+            guard self.model.codeStage == .warning, self.model.codeDetail.contains(".claude/local/claude") else {exit(33)}
+            try! FileManager.default.removeItem(at:shadowFile)
+            self.checkLocal()
+            guard self.cli.warning==nil, self.cli.connection.contains("黎明 Code 自动接入") else {exit(34)}
+            print("PASS zero-config Limingcode auto-connect and legacy shadow detection")
+            let multi = ["providerInstances":[
+                "claudeAgent":["driver":"claudeAgent","enabled":false,"config":["binaryPath":"/ignored"]] as [String:Any],
+                "claudeAgent_custom":["driver":"claudeAgent","enabled":true,"config":["binaryPath":cliEntry.path]] as [String:Any]
+            ]]
+            try! JSONSerialization.data(withJSONObject:multi).write(to:settings,options:.atomic)
+            self.checkLocal()
+            guard self.cli.warning==nil, self.cli.connection.contains("目录由入口指定") else {exit(31)}
+            print("PASS custom Limingcode claudeAgent instance validated")
+            let paths = ["binaryPath":cliEntry.path,"homePath":profile.path]
+            let other = ["providerInstances":["claudeAgent":["driver":"claudeAgent","config":paths] as [String:Any]]]
+            try! JSONSerialization.data(withJSONObject:other).write(to:settings,options:.atomic)
+            self.checkLocal()
+            guard self.model.codeStage == .warning,self.model.codeDetail.contains("资料目录"), self.model.codeProfile.isEmpty else {exit(28)}
+            print("PASS desktop profile selected by IDE rejected")
+            try! Data(#"{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","config":{"binaryPath":"/wrong"}}}}"#.utf8).write(to:settings,options:.atomic)
+            self.checkLocal()
+            guard self.model.codeStage == .warning,self.model.codeDetail.contains("黎明 Code") else {exit(26)}
+            print("PASS provider path change detected")
+            try! Data("wrong".utf8).write(to:cliEntry,options:.atomic)
+            try! FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:cliEntry.path)
+            self.checkLocal()
+            guard self.model.codeStage == .warning,self.model.codeDetail.contains("CLI 入口") else {exit(27)}
+            print("PASS gate replacement detected")
+            print("INTEGRATION PASSED")
+            exit(0)
+        }
+    }
+}
+@main struct Harness {
+    @MainActor static func main() {
+        setbuf(stdout,nil)
+        let app=NSApplication.shared
+        let controller=Controller()
+        app.setActivationPolicy(.accessory)
+        app.delegate=controller
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {controller.exercise()}
+        withExtendedLifetime(controller) {app.run()}
+    }
+}

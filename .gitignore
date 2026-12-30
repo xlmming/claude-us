@@ -1,0 +1,7 @@
+.DS_Store
+*.dmg
+*.log
+*.png
+app.sha256
+SHA256SUMS
+验证记录.md
