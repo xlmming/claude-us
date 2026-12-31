@@ -44,6 +44,9 @@ struct SettingsView:View {
     }
 
     let previous:Policy?
+    let embedded: Bool
+    let onBusyChange: (Bool) -> Void
+    let onNavigateTab: ((AppTab) -> Void)?
     let onClose: (Bool) -> Void
     private let accent = Color(red:0.76,green:0.33,blue:0.19)
     private let okGreen = Color(red:0.06,green:0.56,blue:0.39)
@@ -82,8 +85,15 @@ struct SettingsView:View {
         }
     }
 
-    init(previous:Policy?,onClose:@escaping (Bool) -> Void) {
+    init(previous:Policy?,
+         embedded: Bool = false,
+         onBusyChange: @escaping (Bool) -> Void = { _ in },
+         onNavigateTab: ((AppTab) -> Void)? = nil,
+         onClose:@escaping (Bool) -> Void) {
         self.previous = previous
+        self.embedded = embedded
+        self.onBusyChange = onBusyChange
+        self.onNavigateTab = onNavigateTab
         self.onClose = onClose
         let candidates = Install.candidates
         let ver = try? selectedVersion()
@@ -121,17 +131,93 @@ struct SettingsView:View {
         updatePhase = .idle
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:17) {
-            HStack(spacing:12) {
-                Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:55,height:55)
-                VStack(alignment:.leading,spacing:4) {
-                    Text(header).font(.system(size:21,weight:.semibold))
-                    Text("纽约时间  ·  English (US)  ·  默认不自启桌面版").foregroundStyle(.secondary).font(.system(size:12))
+        let anyBusy = working || updateBusy
+        VStack(alignment:.leading,spacing: embedded ? 0 : 15) {
+            if embedded {
+                ScrollView {
+                    VStack(alignment:.leading,spacing:14) {
+                        settingsFormBody
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 16)
+                    .padding(.bottom, 12)
                 }
-                Spacer()
-                Text(appVersion).font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                Divider()
+                HStack {
+                    Button("使用说明") {
+                        if let url=Bundle.main.url(forResource:"使用说明",withExtension:"txt") {NSWorkspace.shared.open(url)}
+                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    Spacer()
+                    if working { ProgressView().controlSize(.small) }
+                    Button(cliMutated ? "完成" : "返回总览") {
+                        cancelCLIUpdate()
+                        onClose(false)
+                    }.keyboardShortcut(.cancelAction).disabled(working || updateBusy)
+                    Button(working ? "正在核对…" : "验证并保存") {submit()}
+                        .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                        .tint(accent).disabled(working || updateBusy || ip.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }
+                .controlSize(.large)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+            } else {
+                HStack(spacing:12) {
+                    Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:55,height:55)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(header).font(.system(size:21,weight:.semibold))
+                        Text("纽约时间  ·  English (US)  ·  默认不自启桌面版").foregroundStyle(.secondary).font(.system(size:12))
+                    }
+                    Spacer()
+                    Text(appVersion).font(.caption).foregroundStyle(.secondary)
+                }
+                Divider()
+                settingsFormBody
+                HStack {
+                    Button("使用说明") {
+                        if let url=Bundle.main.url(forResource:"使用说明",withExtension:"txt") {NSWorkspace.shared.open(url)}
+                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    if previous != nil {
+                        Button("软件更新…") {
+                            cancelCLIUpdate()
+                            if let nav = onNavigateTab { nav(.updates) }
+                            else { showUpdates = true }
+                        }.buttonStyle(.link).disabled(working || updateBusy)
+                    }
+                    Spacer()
+                    if working { ProgressView().controlSize(.small) }
+                    Button(previous == nil ? "退出" : (cliMutated ? "完成" : "取消")) {
+                        cancelCLIUpdate()
+                        onClose(false)
+                    }.keyboardShortcut(.cancelAction).disabled(working || updateBusy)
+                    Button(working ? "正在核对…" : "验证并保存") {submit()}
+                        .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                        .tint(accent).disabled(working || updateBusy || ip.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }.controlSize(.large)
             }
-            Divider()
+        }
+        .padding(embedded ? 0 : 24)
+        .frame(width: embedded ? nil : 452, alignment: .topLeading)
+        .frame(
+            maxWidth: embedded ? .infinity : nil,
+            maxHeight: embedded ? .infinity : nil,
+            alignment: .topLeading
+        )
+        .modifier(StandaloneFixedSize(enabled: !embedded))
+        .onChange(of: anyBusy) { _, busy in onBusyChange(busy) }
+        .onDisappear { onBusyChange(false); cancelCLIUpdate() }
+        .sheet(isPresented:$showAccess) {AccessView{showAccess=false}}
+        .sheet(isPresented:$showUpdates) {UpdateView{showUpdates=false; cliMutated=true; refreshCLIState()}}
+        .alert("还原原版 claude 命令？",isPresented:$confirmRestore) {
+            Button("取消",role:.cancel) {}
+            Button("确认还原",role:.destructive) { restoreNow() }
+        } message: {
+            Text("将优先恢复 ~/.local/bin/claude 原有的文件或链接。备份损坏时将停止还原。还原后，终端和Liming Code 调用 claude 将不再经过出口 IP 核验、环境清洗与文件沙盒保护（独立的 Code US Profile 资料目录会保留，随时可重新一键替换）。")
+        }
+    }
+
+    @ViewBuilder private var settingsFormBody: some View {
             VStack(alignment:.leading,spacing:8) {
                 Label("指定出口 IPv4",systemImage:"network").font(.headline)
                 TextField("输入已确认的公网 IPv4 地址",text:$ip).textFieldStyle(.roundedBorder)
@@ -150,7 +236,10 @@ struct SettingsView:View {
             VStack(alignment:.leading,spacing:10) {
                 HStack {
                     Label("Claude Code",systemImage:"terminal").font(.headline)
-                    Button("文件授权…"){showAccess=true}.buttonStyle(.link).font(.callout).disabled(updateBusy)
+                    Button("文件授权…") {
+                        if let nav = onNavigateTab { cancelCLIUpdate(); nav(.files) }
+                        else { showAccess = true }
+                    }.buttonStyle(.link).font(.callout).disabled(updateBusy)
                     Spacer()
                     if available.isEmpty {
                         Text("未安装").foregroundStyle(.secondary).font(.callout)
@@ -181,7 +270,7 @@ struct SettingsView:View {
                     }
                     .padding(.horizontal,10).padding(.vertical,8)
                     .background((bind ? okGreen : Color.secondary).opacity(0.12),in:RoundedRectangle(cornerRadius:8))
-                    Text(bind ? "点下方「验证并保存」后自动备份原命令并替换 ~/.local/bin/claude。终端直接输 claude、黎明 Code 保持默认即可受保护运行，随时可在设置中一键还原。"
+                    Text(bind ? "点下方「验证并保存」后自动备份原命令并替换 ~/.local/bin/claude。终端直接输 claude、Liming Code 保持默认即可受保护运行，随时可在设置中一键还原。"
                               : "不勾选则保留系统原有的 claude 命令不变，之后也可随时打开设置点击「一键替换」。")
                         .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).lineSpacing(2)
                 } else if !connected {
@@ -206,7 +295,7 @@ struct SettingsView:View {
                         fill: okGreen,
                         disabled: working
                     ) { replaceNow() }
-                    Text("自动备份原命令并接管 ~/.local/bin/claude。替换后终端直接输 claude、黎明 Code 无需填写路径即可生效，随时可一键还原。")
+                    Text("自动备份原命令并接管 ~/.local/bin/claude。替换后终端直接输 claude、Liming Code 无需填写路径即可生效，随时可一键还原。")
                         .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).lineSpacing(2)
                 } else {
                     HStack {
@@ -300,7 +389,7 @@ struct SettingsView:View {
                         error = ""; notice = ""
                         confirmRestore = true
                     }
-                    Text("终端输 claude 与黎明 Code 默认调用均自动经过出口核验、环境清洗和文件沙盒，无需在黎明 Code 中另填二进制路径。")
+                    Text("终端输 claude 与Liming Code 默认调用均自动经过出口核验、环境清洗和文件沙盒，无需在Liming Code 中另填二进制路径。")
                         .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).lineSpacing(2)
                 }
             }.padding(14).background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12)).disabled(working)
@@ -309,36 +398,6 @@ struct SettingsView:View {
             } else if !notice.isEmpty {
                 Text(notice).foregroundStyle(okGreen).font(.callout).fixedSize(horizontal:false,vertical:true)
             }
-            HStack {
-                Button("使用说明") {
-                    if let url=Bundle.main.url(forResource:"使用说明",withExtension:"txt") {NSWorkspace.shared.open(url)}
-                }.buttonStyle(.plain).foregroundStyle(.secondary)
-                if previous != nil {
-                    Button("软件更新…") {
-                        cancelCLIUpdate()
-                        showUpdates = true
-                    }.buttonStyle(.link).disabled(working || updateBusy)
-                }
-                Spacer()
-                if working { ProgressView().controlSize(.small) }
-                Button(previous == nil ? "退出" : (cliMutated ? "完成" : "取消")) {
-                    cancelCLIUpdate()
-                    onClose(false)
-                }.keyboardShortcut(.cancelAction).disabled(working || updateBusy)
-                Button(working ? "正在核对…" : "验证并保存") {submit()}
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-                    .tint(accent).disabled(working || updateBusy || ip.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-            }.controlSize(.large)
-        }.frame(width:404).padding(24).fixedSize()
-        .onDisappear { cancelCLIUpdate() }
-        .sheet(isPresented:$showAccess) {AccessView{showAccess=false}}
-        .sheet(isPresented:$showUpdates) {UpdateView{showUpdates=false; cliMutated=true; refreshCLIState()}}
-        .alert("还原原版 claude 命令？",isPresented:$confirmRestore) {
-            Button("取消",role:.cancel) {}
-            Button("确认还原",role:.destructive) { restoreNow() }
-        } message: {
-            Text("将优先恢复 ~/.local/bin/claude 原有的文件或链接。备份损坏时将停止还原。还原后，终端和黎明 Code 调用 claude 将不再经过出口 IP 核验、环境清洗与文件沙盒保护（独立的 Code US Profile 资料目录会保留，随时可重新一键替换）。")
-        }
     }
     private func startCLIUpdateCheck() {
         hasActiveSessions = Self.detectActiveSessions()
@@ -420,7 +479,7 @@ struct SettingsView:View {
                 try await CheckProcess.worker { [choice] in try Install.bind(choice) }
                 cliMutated = true
                 refreshCLIState()
-                notice = "已替换 ~/.local/bin/claude，终端与黎明 Code 已自动生效。"
+                notice = "已替换 ~/.local/bin/claude，终端与Liming Code 已自动生效。"
             } catch {
                 self.error = (error as? Issue)?.message ?? "替换失败，请检查目录权限后重试。"
             }

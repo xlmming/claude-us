@@ -19,11 +19,11 @@ private struct Liming: Decodable {
     static func status(_ expected: URL) throws -> String {
         guard FileManager.default.fileExists(atPath:file.path) else { return "本地入口" }
         guard let data = try? Data(contentsOf:file), let settings = try? JSONDecoder().decode(Self.self,from:data)
-        else { throw Issue("无法核对黎明 Code 的入口设置。") }
+        else { throw Issue("无法核对Liming Code 的入口设置。") }
         let claudeItems = (settings.providerInstances ?? [:]).filter { $0.key == "claudeAgent" || $0.value.driver == "claudeAgent" }.map(\.value)
         guard !claudeItems.isEmpty else { return "本地入口" }
         let active = claudeItems.filter { $0.enabled != false && $0.config?.enabled != false && $0.config?.limingRemoved != true }
-        guard !active.isEmpty else { return "黎明 Code 未启用" }
+        guard !active.isEmpty else { return "Liming Code 未启用" }
         let expectedDir = expected.deletingLastPathComponent().resolvingSymlinksInPath().path
         let legacyShadow = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/local/claude")
         var sawExplicitMatch = false
@@ -31,21 +31,21 @@ private struct Liming: Decodable {
         var sawExplicitBinary = false
         for item in active {
             guard item.driver == "claudeAgent" else {
-                throw Issue("黎明 Code 的 Claude 提供商设置异常，请核对设置。")
+                throw Issue("Liming Code 的 Claude 提供商设置异常，请核对设置。")
             }
             let rawBinary = item.config?.binaryPath?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
             if rawBinary.isEmpty {
                 // Liming Code resolves claudeAgent automatically via ['~/.claude/local/claude', '~/.local/bin/claude', ...].
                 var shadowStat = stat()
                 if lstat(legacyShadow.path, &shadowStat) == 0 {
-                    throw Issue("发现旧版 ~/.claude/local/claude，黎明 Code 会优先调用它。请先移除该旧文件。")
+                    throw Issue("发现旧版 ~/.claude/local/claude，Liming Code 会优先调用它。请先移除该旧文件。")
                 }
                 sawAutoMatch = true
             } else {
                 guard rawBinary.hasPrefix("/"),
                       URL(fileURLWithPath:rawBinary).lastPathComponent == expected.lastPathComponent,
                       URL(fileURLWithPath:rawBinary).deletingLastPathComponent().resolvingSymlinksInPath().path == expectedDir else {
-                    throw Issue("黎明 Code 指定了其他 CLI 路径，请清空其二进制路径或指向 ~/.local/bin/claude。")
+                    throw Issue("Liming Code 指定了其他 CLI 路径，请清空其二进制路径或指向 ~/.local/bin/claude。")
                 }
                 sawExplicitBinary = true
             }
@@ -54,12 +54,12 @@ private struct Liming: Decodable {
             let home = item.config?.homePath?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
             if !home.isEmpty {
                 guard CodeProfile.matches(home) else {
-                    throw Issue("黎明 Code 指定了其他 Claude 资料目录，CLI 入口会拒绝冲突的目录。")
+                    throw Issue("Liming Code 指定了其他 Claude 资料目录，CLI 入口会拒绝冲突的目录。")
                 }
                 sawExplicitMatch = true
             }
         }
-        let routeLabel = (sawAutoMatch && !sawExplicitBinary) ? "黎明 Code 自动接入" : "黎明 Code 入口一致"
+        let routeLabel = (sawAutoMatch && !sawExplicitBinary) ? "Liming Code 自动接入" : "Liming Code 入口一致"
         return routeLabel + (sawExplicitMatch ? " · 已指定相同目录" : " · 目录由入口指定")
     }
 }

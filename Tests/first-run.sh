@@ -18,7 +18,7 @@ cp "$testcopy/Contents/Resources/ClaudeUS.icns" "$testapp/Contents/Resources/"
 cp Sources/Info.plist "$testapp/Contents/"
 plutil -replace CFBundleIdentifier -string local.claudeus.tests "$testapp/Contents/Info.plist"
 plutil -replace CFBundleExecutable -string FirstUse "$testapp/Contents/Info.plist"
-swiftc -swift-version 5 Sources/{Core,CheckProcess,CodeState,FileAccess,Installation,CLIUpdate,AppUpdate,UpdateView,Settings,AccessView}.swift Tests/FirstRun.swift -o "$testapp/Contents/MacOS/FirstUse"
+swiftc -swift-version 5 Sources/{Core,CheckProcess,CodeState,FileAccess,Installation,CLIUpdate,AppUpdate,UpdateView,Settings,AccessView,Panel,MainWindowView}.swift Tests/FirstRun.swift -o "$testapp/Contents/MacOS/FirstUse"
 codesign -s - -f "$testapp"
 clean=(/usr/bin/env -i PATH="/usr/bin:/bin" HOME="$b/clean" CFFIXED_USER_HOME="$b/clean" LANG=en_US.UTF-8)
 /usr/bin/plutil -extract expectedIPv4 raw "$cfg_dir/LauncherPolicy.json" | "$clean[@]" "$testapp/Contents/MacOS/FirstUse" "$b"

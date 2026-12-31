@@ -74,7 +74,7 @@ monitor=once(monitor,'status.sessions = codeSessions(version ?? "")','status.ses
 (home/'FixtureMonitor.swift').write_text("var fixtureActive=false\n"+monitor)
 s=(src/'Launcher.swift').read_text()
 s=s[:s.index('@main struct Launcher')]
-s=once(s,'panel.orderFrontRegardless()','// offscreen')
+s=once(s,'NSApp.activate(ignoringOtherApps: true)\n        mainWindow.makeKeyAndOrderFront(nil)','// offscreen')
 s=once(s,'let approved=note.runModal() == .alertSecondButtonReturn','let approved=simulateConfirm')
 s=once(s,'NSApp.activate(ignoringOtherApps:true)\n        let approved','let approved')
 s=once(s,'guard app.terminate() else','guard (simulateRefusal || app.terminate()) else')
@@ -83,7 +83,7 @@ s=once(s,'model.stage=stage','print("transition",stage,title); model.stage=stage
 s=once(s,'let delays=[2,5,10]','let delays=[1,1,1]')
 s+=(src.parent/'Tests/Exercise.swift.txt').read_text()
 (home/'Driver.swift').write_text(s)
-run('swiftc','-swift-version','5',home/'FakeCore.swift',home/'FixtureMonitor.swift',*[src/(f+'.swift') for f in ('CheckProcess','CodeState','FileAccess','Installation','CLIUpdate','AppUpdate','UpdateView','Settings','AccessView','Panel')],home/'Driver.swift','-o',bin)
+run('swiftc','-swift-version','5',home/'FakeCore.swift',home/'FixtureMonitor.swift',*[src/(f+'.swift') for f in ('CheckProcess','CodeState','FileAccess','Installation','CLIUpdate','AppUpdate','UpdateView','Settings','AccessView','Panel','MainWindowView')],home/'Driver.swift','-o',bin)
 run('/usr/bin/codesign','-s','-',app)
 print('Fixture',home,flush=True)
 sp.run([bin,'--watch-only'],check=True,timeout=65,env={'HOME':str(home),'CFFIXED_USER_HOME':str(home),'PATH':'/usr/bin:/bin','LANG':'en_US.UTF-8'})

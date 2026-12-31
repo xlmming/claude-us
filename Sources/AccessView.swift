@@ -1,7 +1,20 @@
 import SwiftUI
 import AppKit
 
+struct StandaloneFixedSize: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled {
+            content.fixedSize()
+        } else {
+            content
+        }
+    }
+}
+
 struct AccessView: View {
+    let embedded: Bool
+    let onBusyChange: (Bool) -> Void
     let onClose: ()->Void
     private let original: FilePolicy?
     @State private var policy: FilePolicy
@@ -9,7 +22,9 @@ struct AccessView: View {
     @State private var confirmOff = false
     @State private var saving = false
     private let accent=Color(red:0.76,green:0.33,blue:0.19)
-    init(onClose:@escaping ()->Void) {
+    init(embedded: Bool = false, onBusyChange: @escaping (Bool) -> Void = { _ in }, onClose:@escaping ()->Void) {
+        self.embedded = embedded
+        self.onBusyChange = onBusyChange
         self.onClose=onClose
         original=try? FilePolicy.load()
         _policy=State(initialValue:original ?? FilePolicy())
@@ -36,8 +51,9 @@ struct AccessView: View {
     private func commit() {
         guard let original, !saving else {return}
         saving=true
+        onBusyChange(true)
         Task { @MainActor in
-            defer { saving=false }
+            defer { saving=false; onBusyChange(false) }
             do {
                 try await CheckProcess.worker { [policy] in
                     if policy.mode != .normal && Install.configured() {
@@ -85,14 +101,16 @@ struct AccessView: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            HStack(spacing:12) {
-                Image(systemName:"folder.badge.gearshape").font(.system(size:27)).foregroundStyle(accent)
-                VStack(alignment:.leading,spacing:3) {
-                    Text("Claude Code 文件授权").font(.system(size:19,weight:.semibold))
-                    Text("适用于经防护入口启动的 CLI 及其子进程").font(.callout).foregroundStyle(.secondary)
+            if !embedded {
+                HStack(spacing:12) {
+                    Image(systemName:"folder.badge.gearshape").font(.system(size:27)).foregroundStyle(accent)
+                    VStack(alignment:.leading,spacing:3) {
+                        Text("Claude Code 文件授权").font(.system(size:19,weight:.semibold))
+                        Text("适用于经防护入口启动的 CLI 及其子进程").font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(appVersion).font(.callout).foregroundStyle(.secondary)
                 }
-                Spacer()
-                Text(appVersion).font(.callout).foregroundStyle(.secondary)
             }
             Picker("模式",selection:$policy.mode){
                 ForEach(FileMode.allCases,id:\.rawValue){mode in Text(mode.title).tag(mode)}
@@ -122,11 +140,12 @@ struct AccessView: View {
                         }
                     }
                 }
-            }.frame(height:163).background(Color.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:10))
+            }.frame(minHeight: 140, maxHeight: embedded ? .infinity : 163)
+            .background(Color.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:10))
             VStack(alignment:.leading,spacing:6){
                 Label("仅一次授权在 15 分钟内有效，由该目录或子目录中下一次符合条件的 CLI 启动使用。后台调用也可能使用它。",systemImage:"clock")
                 Label("保存和撤销只影响新进程。要收回已运行会话的权限，请先结束该会话及其子进程。",systemImage:"arrow.clockwise")
-                Label("桌面版、黎明 Code 自身和远程任务不受此处控制。服务器继续使用科研工作台的独立授权。",systemImage:"desktopcomputer")
+                Label("桌面版、Liming Code 自身和远程任务不受此处控制。服务器继续使用科研工作台的独立授权。",systemImage:"desktopcomputer")
             }.font(.system(size:11.5)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Divider()
             HStack {
@@ -136,13 +155,23 @@ struct AccessView: View {
                     Text(error).font(.caption).foregroundStyle(.red).lineLimit(2).help(error)
                 }
                 Spacer()
-                Button("取消"){onClose()}.keyboardShortcut(.cancelAction)
+                Button(embedded ? "返回总览" : "取消"){onClose()}.keyboardShortcut(.cancelAction)
                 Button("保存授权") {
                     if policy.mode == .normal && original?.mode != .normal {confirmOff=true}
                     else {commit()}
                 }.buttonStyle(.borderedProminent).tint(accent).keyboardShortcut(.defaultAction).disabled(original==nil)
             }.controlSize(.large)
-        }.frame(width:480).padding(22).fixedSize().background(Color(nsColor:.windowBackgroundColor))
+        }
+        .padding(embedded ? 18 : 22)
+        .frame(width: embedded ? nil : 524, alignment: .topLeading)
+        .frame(
+            maxWidth: embedded ? .infinity : nil,
+            maxHeight: embedded ? .infinity : nil,
+            alignment: .topLeading
+        )
+        .modifier(StandaloneFixedSize(enabled: !embedded))
+        .background(Color(nsColor:.windowBackgroundColor))
+        .onDisappear { onBusyChange(false) }
         .disabled(saving).interactiveDismissDisabled(saving)
         .alert("关闭 CLI 文件保护？",isPresented:$confirmOff) {
             Button("取消",role:.cancel){}

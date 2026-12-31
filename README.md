@@ -7,7 +7,7 @@ macOS 菜单栏启动器 + 官方 Claude Code CLI 隔离守卫（macOS 14+，App
 ## 核心能力与安全边界
 
 - **启动前强制核验**：校验官方签名（Anthropic Team ID `Q6L2SF6YDW`）、拒绝系统代理与公网 IPv6 旁路、同步向 AWS（`checkip.amazonaws.com`）和 Cloudflare（`www.cloudflare.com/cdn-cgi/trace`）发起双独立源出口核验，共用 16 秒结构化截止时间，超时或失败时干净回收全部校验子进程。
-- **独立软件更新界面**：菜单栏面板右上角与设置页均可打开独立的「软件更新」窗口，统一管理：
+- **统一原生窗口与软件更新界面**：`总览`、`文件授权`、`软件更新`、`设置` 四个标签页集中在同一个 `480 × 600` 普通层级窗口（不置顶遮挡其他应用，可自由拖动；从菜单栏展开「总览」后点外部或按 `Esc` 自动收起，拖动或切换标签后作为普通窗口自然切换）：
   - **Claude US 启动器更新**：连接 GitHub Releases（`xlmming/claude-us`），展示最新版本与更新日志，强制核对 `SHA256SUMS`、DMG 签名及解包后应用的双架构签名与辅助组件标识，支持一键原子替换（`RENAME_SWAP`）并自动重启（空闲时自动同步更新 `~/.local/bin/claude`），也支持打开 DMG 手动安装。
   - **官方 Claude Code CLI 隔离更新**：先核验出口，在隔离临时目录（独立 `HOME`、`TMPDIR`、`CLAUDE_CONFIG_DIR`）下载官方最新版并复核出口与官方签名，用户确认后原子放入 `~/.local/share/claude/versions/` 并保持接管，全程不改动当前保护入口、不修改 `~/.claude*` 或 shell 配置文件，保留旧版本随时可切回。
 - **一键无损接管与还原**：备份并接管 `~/.local/bin/claude`（不生成外部 `claude-us`，不修改第三方 IDE 配置）；打开 `Claude US` 默认仅驻留菜单栏，绝不自动拉起 `Claude.app`。随时可在设置中一键无损还原。
@@ -18,7 +18,7 @@ macOS 菜单栏启动器 + 官方 Claude Code CLI 隔离守卫（macOS 14+，App
 1. 从 [GitHub Releases](https://github.com/xlmming/claude-us/releases) 下载对应版本的 `Claude-US-1.0-universal.dmg` 与 `SHA256SUMS`。
 2. 核对校验和后挂载镜像，将 `Claude US.app` 拖入「应用程序」。
 3. 首次打开后，在设置中填入已确认的公网 IPv4 并点击「验证并保存」。
-4. 后续升级：点击菜单栏面板右上角的更新图标打开「软件更新」窗口，即可一键检查并升级 Claude US 启动器或官方 Claude Code CLI。
+4. 后续升级：点击菜单栏图标打开主窗口并切换到顶部的「软件更新」标签页，即可一键检查并升级 Claude US 启动器或官方 Claude Code CLI。
 
 详细使用说明见 [Packaging/Guide.txt](Packaging/Guide.txt)。
 

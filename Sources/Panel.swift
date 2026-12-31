@@ -88,6 +88,7 @@ private struct StatusLine: View {
 }
 struct PanelView: View {
     @ObservedObject var model: Model
+    var embedded: Bool = false
     private var time: String {
         let f=DateFormatter()
         f.locale=Locale(identifier:"en_US_POSIX")
@@ -97,20 +98,22 @@ struct PanelView: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:13) {
-            HStack(spacing:9) {
-                Image(systemName:"globe.americas.fill").foregroundStyle(rust).font(.system(size:22))
-                Text("Claude US").font(.system(size:19,weight:.semibold))
-                Text(appVersion).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                Spacer()
-                Button { model.updates() } label: {
-                    Image(systemName:"arrow.down.circle").font(.system(size:15)).foregroundStyle(.secondary)
-                }.buttonStyle(.plain).help("软件更新（启动器与 CLI）").disabled(model.busy)
-                Button { model.settings() } label: {
-                    Image(systemName:"gearshape").font(.system(size:15)).foregroundStyle(.secondary)
-                }.buttonStyle(.plain).help("出口和命令行设置").disabled(model.busy)
-                Button { model.close() } label: {
-                    Image(systemName:"xmark.circle.fill").font(.system(size:17)).foregroundStyle(.secondary)
-                }.buttonStyle(.plain).help("收起到菜单栏")
+            if !embedded {
+                HStack(spacing:9) {
+                    Image(systemName:"globe.americas.fill").foregroundStyle(rust).font(.system(size:22))
+                    Text("Claude US").font(.system(size:19,weight:.semibold))
+                    Text(appVersion).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button { model.updates() } label: {
+                        Image(systemName:"arrow.down.circle").font(.system(size:15)).foregroundStyle(.secondary)
+                    }.buttonStyle(.plain).help("软件更新（启动器与 CLI）").disabled(model.busy)
+                    Button { model.settings() } label: {
+                        Image(systemName:"gearshape").font(.system(size:15)).foregroundStyle(.secondary)
+                    }.buttonStyle(.plain).help("出口和命令行设置").disabled(model.busy)
+                    Button { model.close() } label: {
+                        Image(systemName:"xmark.circle.fill").font(.system(size:17)).foregroundStyle(.secondary)
+                    }.buttonStyle(.plain).help("收起到菜单栏")
+                }
             }
             VStack(alignment:.leading,spacing:6) {
                 HStack(spacing:8) {
@@ -172,6 +175,9 @@ struct PanelView: View {
                 Text("运行中约每 60 秒复查，异常时只提醒。核验范围为探测请求与启动参数，不拦截应用流量。")
                     .font(.system(size:11.5)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
             }.foregroundStyle(.secondary)
+            if embedded {
+                Spacer(minLength: 0)
+            }
             Divider()
             HStack(spacing:10) {
                 Button("退出启动器") { NSApp.terminate(nil) }.buttonStyle(.plain)
@@ -182,7 +188,17 @@ struct PanelView: View {
                 Button(model.primary) { model.action() }.buttonStyle(.borderedProminent)
                     .tint(rust).controlSize(.large).disabled(model.busy)
             }
-        }.padding(19).frame(width:420,alignment:.topLeading)
+        }
+        .padding(embedded ? 18 : 19)
+        .frame(
+            width: embedded ? nil : 420,
+            alignment: .topLeading
+        )
+        .frame(
+            maxWidth: embedded ? .infinity : nil,
+            maxHeight: embedded ? .infinity : nil,
+            alignment: .topLeading
+        )
         .background(Color(nsColor:.windowBackgroundColor))
     }
 }

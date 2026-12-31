@@ -38,7 +38,7 @@ codesign --force --sign - --timestamp=none "$h/.local/share/claude/versions/0.0.
 
 cp Tests/AppUpdate.swift "$h/AppUpdateTests.swift"
 swiftc -D TESTING -swift-version 5 \
-    Sources/{Core,CheckProcess,CodeState,FileAccess,Installation,CLIUpdate,AppUpdate,UpdateView}.swift \
+    Sources/{Core,CheckProcess,CodeState,FileAccess,Installation,CLIUpdate,AppUpdate,UpdateView,Settings,AccessView,Panel,MainWindowView}.swift \
     "$h/AppUpdateTests.swift" \
     -o "$app/Contents/MacOS/AppUpdateTest"
 codesign -s - -f "$app"

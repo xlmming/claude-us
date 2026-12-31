@@ -31,7 +31,7 @@ extension Controller {
             await waitFor(.idle)
             expect(.idle,"manual check does not launch")
             guard self.model.checked != nil, self.liveApps.isEmpty else {exit(11)}
-            guard self.cli.warning==nil, self.model.codeProfile==CodeProfile.name, self.cliOK != nil, self.model.codeDetail.contains("黎明 Code 入口一致") else {
+            guard self.cli.warning==nil, self.model.codeProfile==CodeProfile.name, self.cliOK != nil, self.model.codeDetail.contains("Liming Code 入口一致") else {
                 print("CLI CHECK ERROR",self.model.codeDetail);exit(23)
             }
             print("PASS manual check includes CLI while idle")
@@ -169,7 +169,7 @@ extension Controller {
             let autoConnect = ["providerInstances":["claudeAgent":["driver":"claudeAgent","enabled":true,"config":[:] as [String:Any]] as [String:Any]]]
             try! JSONSerialization.data(withJSONObject:autoConnect).write(to:settings,options:.atomic)
             self.checkLocal()
-            guard self.cli.warning==nil, self.cli.connection.contains("黎明 Code 自动接入"),
+            guard self.cli.warning==nil, self.cli.connection.contains("Liming Code 自动接入"),
                   self.model.codeProfile == CodeProfile.name else {exit(32)}
             let shadowDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/local",isDirectory:true)
             try! FileManager.default.createDirectory(at:shadowDir,withIntermediateDirectories:true)
@@ -179,7 +179,7 @@ extension Controller {
             guard self.model.codeStage == .warning, self.model.codeDetail.contains(".claude/local/claude") else {exit(33)}
             try! FileManager.default.removeItem(at:shadowFile)
             self.checkLocal()
-            guard self.cli.warning==nil, self.cli.connection.contains("黎明 Code 自动接入") else {exit(34)}
+            guard self.cli.warning==nil, self.cli.connection.contains("Liming Code 自动接入") else {exit(34)}
             print("PASS zero-config Limingcode auto-connect and legacy shadow detection")
             let multi = ["providerInstances":[
                 "claudeAgent":["driver":"claudeAgent","enabled":false,"config":["binaryPath":"/ignored"]] as [String:Any],
@@ -197,7 +197,7 @@ extension Controller {
             print("PASS desktop profile selected by IDE rejected")
             try! Data(#"{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","config":{"binaryPath":"/wrong"}}}}"#.utf8).write(to:settings,options:.atomic)
             self.checkLocal()
-            guard self.model.codeStage == .warning,self.model.codeDetail.contains("黎明 Code") else {exit(26)}
+            guard self.model.codeStage == .warning,self.model.codeDetail.contains("Liming Code") else {exit(26)}
             print("PASS provider path change detected")
             try! Data("wrong".utf8).write(to:cliEntry,options:.atomic)
             try! FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:cliEntry.path)

@@ -3,108 +3,92 @@ import SwiftUI
 import Network
 import SystemConfiguration
 
-@MainActor final class Controller: NSObject, NSApplicationDelegate {
+@MainActor final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = Model()
+    private let windowState = WindowState()
     private let code = CodeMonitor()
     private var button: NSStatusItem!
-    private var panel: NSPanel!
-    private var setupWindow: NSWindow?
-    private func showFiles() {
-        if setupWindow != nil {showSettings();return}
-        let view=AccessView { [weak self] in
-            guard let self else {return}
-            self.setupWindow?.orderOut(nil)
-            self.setupWindow=nil
-            self.cli=self.code.read(force:true)
-            self.renderCLI()
-            self.display()
+    private var mainWindow: MainWindow!
+    private var autoDismissOnBlur = false
+    private var userDetached = false
+    private var programmaticMove = false
+    private var lastAnchorTopLeft: NSPoint?
+
+    private func selectTab(_ tab: AppTab, present: Bool = false, anchorToStatusItem: Bool = false) {
+        if windowState.firstRun && tab != .settings { return }
+        if windowState.tabLocked || model.stage == .starting { return }
+        if tab == .settings && model.busy { return }
+        switch tab {
+        case .overview:
+            windowState.activeTab = .overview
+            mainWindow?.makeFirstResponder(nil)
+            cli = code.read(force: true)
+            renderCLI()
+            checkLocal()
+            if !userDetached { autoDismissOnBlur = true }
+        case .files:
+            windowState.filesSeed += 1
+            windowState.activeTab = .files
+            mainWindow?.makeFirstResponder(nil)
+            autoDismissOnBlur = false
+        case .updates:
+            windowState.updatesSeed += 1
+            windowState.activeTab = .updates
+            mainWindow?.makeFirstResponder(nil)
+            autoDismissOnBlur = false
+        case .settings:
+            windowState.settingsPolicy = try? Policy.read()
+            windowState.firstRun = (windowState.settingsPolicy == nil)
+            windowState.settingsSeed += 1
+            windowState.activeTab = .settings
+            autoDismissOnBlur = false
         }
-        panel.orderOut(nil)
-        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:524,height:580),styleMask:[.titled],backing:.buffered,defer:false)
-        window.title="Claude US"
-        window.isReleasedWhenClosed=false
-        let content=NSHostingView(rootView:view)
-        window.contentView=content
-        window.setContentSize(content.fittingSize)
-        window.center()
-        setupWindow=window
-        NSApp.activate(ignoringOtherApps:true)
-        window.makeKeyAndOrderFront(nil)
+        syncWindowSize()
+        if present {
+            presentMainWindow(anchorToStatusItem: anchorToStatusItem && !windowState.firstRun && tab == .overview)
+        }
     }
-    private func showSettings() {
-        if let w = setupWindow {
-            NSApp.activate(ignoringOtherApps:true)
-            w.makeKeyAndOrderFront(nil)
-            return
+
+    private func showFiles() { selectTab(.files, present: true) }
+    private func showSettings() { selectTab(.settings, present: true) }
+    private func showUpdates() { selectTab(.updates, present: true) }
+
+    private func hideMainWindow() {
+        guard mainWindow != nil else { return }
+        if windowState.firstRun { return }
+        mainWindow.orderOut(nil)
+        autoDismissOnBlur = false
+        userDetached = false
+        lastAnchorTopLeft = nil
+        if windowState.activeTab != .overview {
+            windowState.activeTab = .overview
         }
-        guard !model.busy else {return}
-        let initial = try? Policy.read()
-        let view=SettingsView(previous:initial) { [weak self] saved in
-            guard let self else {return}
-            self.setupWindow?.orderOut(nil)
-            self.setupWindow?.contentView = nil
-            self.setupWindow = nil
-            guard let p=try? Policy.read() else {NSApp.terminate(nil);return}
-            if saved || self.observedPolicy != p {
-                self.observedPolicy = p
-                self.model.ip = p.expectedIPv4
-                self.check(start:false,manual:true)
-            } else {
-                self.cli = self.code.read(force:true)
-                self.renderCLI()
-                self.checkLocal()
-            }
-            self.display()
-        }
-        panel.orderOut(nil)
-        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:452,height:440),styleMask:[.titled],backing:.buffered,defer:false)
-        window.title="Claude US"
-        window.isReleasedWhenClosed=false
-        let host=NSHostingView(rootView:view)
-        host.sizingOptions = [.intrinsicContentSize]
-        window.contentView=host
-        window.setContentSize(host.fittingSize)
-        window.center()
-        setupWindow=window
-        NSApp.activate(ignoringOtherApps:true)
-        window.makeKeyAndOrderFront(nil)
     }
-    private func showUpdates() {
-        if let w = setupWindow {
-            NSApp.activate(ignoringOtherApps:true)
-            w.makeKeyAndOrderFront(nil)
-            return
+
+    private func handleEscape() {
+        guard !windowState.firstRun, !windowState.tabLocked, !confirming,
+              mainWindow.attachedSheet == nil, model.stage != .starting else { return }
+        if windowState.activeTab != .overview {
+            selectTab(.overview)
+        } else {
+            hideMainWindow()
         }
-        guard !model.busy else {return}
-        let view=UpdateView { [weak self] in
-            guard let self else {return}
-            self.setupWindow?.orderOut(nil)
-            self.setupWindow?.contentView = nil
-            self.setupWindow = nil
-            self.cli = self.code.read(force:true)
-            self.renderCLI()
-            self.checkLocal()
-            self.display()
-        }
-        panel.orderOut(nil)
-        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:512,height:520),styleMask:[.titled],backing:.buffered,defer:false)
-        window.title="软件更新 — Claude US"
-        window.isReleasedWhenClosed=false
-        let host=NSHostingView(rootView:view)
-        host.sizingOptions = [.intrinsicContentSize]
-        window.contentView=host
-        window.setContentSize(host.fittingSize)
-        window.center()
-        setupWindow=window
-        NSApp.activate(ignoringOtherApps:true)
-        window.makeKeyAndOrderFront(nil)
     }
+
     @objc private func openUpdatesMenu() { showUpdates() }
+    @objc private func openSettingsMenu() { showSettings() }
+    @objc private func closeWindowMenu() {
+        if windowState.firstRun { NSApp.terminate(nil); return }
+        guard !windowState.tabLocked, model.stage != .starting else { return }
+        hideMainWindow()
+    }
     private func makeEditMenu() {
         let m=NSMenu()
         let appMenu=NSMenu()
+        appMenu.addItem(withTitle:"设置…",action:#selector(openSettingsMenu),keyEquivalent:",")
         appMenu.addItem(withTitle:"检查软件更新…",action:#selector(openUpdatesMenu),keyEquivalent:"u")
         appMenu.addItem(.separator())
+        appMenu.addItem(withTitle:"关闭窗口",action:#selector(closeWindowMenu),keyEquivalent:"w")
         appMenu.addItem(withTitle:"退出 Claude US",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         m.addItem(withTitle:"Claude US",action:nil,keyEquivalent:"").submenu=appMenu
         let edit=NSMenu(title:"编辑")
@@ -155,33 +139,60 @@ import SystemConfiguration
         button = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         button.button?.target = self
         button.button?.action = #selector(toggle)
-        panel = NSPanel(contentRect: NSRect(x: 0,y: 0,width:420,height:415), styleMask:[.borderless, .nonactivatingPanel], backing:.buffered, defer:false)
-        panel.isReleasedWhenClosed = false
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.isMovableByWindowBackground = true
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        panel.level = .floating
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        let host = NSHostingView(rootView: PanelView(model:model))
-        host.wantsLayer = true
-        host.layer?.cornerRadius = 17
-        host.layer?.masksToBounds = true
-        panel.contentView = host
+        mainWindow = MainWindow(
+            contentRect: NSRect(x: 0, y: 0, width: MainWindowLayout.width, height: MainWindowLayout.height),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        mainWindow.title = "Claude US"
+        mainWindow.titleVisibility = .hidden
+        mainWindow.titlebarAppearsTransparent = true
+        mainWindow.isMovableByWindowBackground = true
+        mainWindow.isReleasedWhenClosed = false
+        mainWindow.hidesOnDeactivate = false
+        mainWindow.level = .normal
+        mainWindow.collectionBehavior = [.moveToActiveSpace]
+        mainWindow.delegate = self
+        mainWindow.onEscape = { [weak self] in self?.handleEscape() }
+        windowState.onSelectTab = { [weak self] tab in self?.selectTab(tab) }
+        windowState.onFilesClosed = { [weak self] in self?.selectTab(.overview) }
+        windowState.onUpdatesClosed = { [weak self] in self?.selectTab(.overview) }
+        windowState.onSettingsClosed = { [weak self] saved in
+            guard let self else { return }
+            guard let p = try? Policy.read() else { NSApp.terminate(nil); return }
+            self.windowState.firstRun = false
+            self.windowState.settingsPolicy = p
+            self.windowState.activeTab = .overview
+            self.mainWindow.makeFirstResponder(nil)
+            self.syncWindowSize()
+            if saved || self.observedPolicy != p {
+                self.observedPolicy = p
+                self.model.ip = p.expectedIPv4
+                self.check(start: false, manual: true)
+            } else {
+                self.cli = self.code.read(force: true)
+                self.renderCLI()
+                self.checkLocal()
+            }
+        }
+        let host = NSHostingView(rootView: MainWindowView(model: model, state: windowState))
+        mainWindow.contentView = host
         model.manageFiles = { [weak self] in self?.showFiles() }
         model.settings = { [weak self] in self?.showSettings() }
         model.updates = { [weak self] in self?.showUpdates() }
-        model.close = { [weak self] in self?.panel.orderOut(nil) }
+        model.close = { [weak self] in self?.hideMainWindow() }
         model.recheck = { [weak self] in self?.check(start:false, manual:true) }
         model.action = { [weak self] in self?.userAction() }
         model.showExisting = { [weak self] in
             guard let self, let app = self.liveApps.first else { return }
-            self.panel.orderOut(nil)
+            self.hideMainWindow()
             app.activate(options: [.activateAllWindows])
         }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appDidResignActive),
+            name: NSApplication.didResignActiveNotification, object: nil
+        )
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(self,selector:#selector(changed(_:)),name:NSWorkspace.didLaunchApplicationNotification,object:nil)
         nc.addObserver(self,selector:#selector(changed(_:)),name:NSWorkspace.didTerminateApplicationNotification,object:nil)
@@ -232,9 +243,12 @@ import SystemConfiguration
            SCDynamicStoreSetDispatchQueue(s,DispatchQueue.main) { store=s }
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows:Bool) -> Bool {
-        if setupWindow != nil {showSettings();return true}
+        if windowState.firstRun {
+            presentMainWindow(anchorToStatusItem: false)
+            return true
+        }
         checkLocal()
-        display()
+        presentMainWindow(anchorToStatusItem: false)
         return true
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { false }
@@ -246,22 +260,126 @@ import SystemConfiguration
         retry?.cancel()
         poll?.invalidate()
         localTimer?.invalidate()
+        NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
+    @objc private func appDidResignActive() {
+        guard mainWindow != nil,
+              mainWindow.isVisible,
+              autoDismissOnBlur,
+              !userDetached,
+              windowState.activeTab == .overview,
+              !windowState.firstRun,
+              !windowState.tabLocked,
+              !confirming,
+              mainWindow.attachedSheet == nil,
+              NSApp.modalWindow == nil,
+              model.stage != .starting
+        else { return }
+        hideMainWindow()
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if windowState.firstRun {
+            NSApp.terminate(nil)
+            return false
+        }
+        if windowState.tabLocked || model.stage == .starting {
+            return false
+        }
+        hideMainWindow()
+        return false
+    }
+    func windowDidMove(_ notification: Notification) {
+        guard !programmaticMove, mainWindow != nil, mainWindow.isVisible else { return }
+        let topLeft = NSPoint(x: mainWindow.frame.minX, y: mainWindow.frame.maxY)
+        if let anchor = lastAnchorTopLeft,
+           abs(topLeft.x - anchor.x) < 2 && abs(topLeft.y - anchor.y) < 2 {
+            return
+        }
+        lastAnchorTopLeft = topLeft
+        userDetached = true
+        autoDismissOnBlur = false
+    }
     @objc private func toggle() {
-        if setupWindow != nil { showSettings();return }
-        if panel.isVisible { panel.orderOut(nil) } else { checkLocal(); display() }
+        if windowState.firstRun {
+            presentMainWindow(anchorToStatusItem: false)
+            return
+        }
+        if mainWindow.isVisible && NSApp.isActive {
+            if !windowState.tabLocked && model.stage != .starting {
+                hideMainWindow()
+            }
+        } else if mainWindow.isVisible {
+            presentMainWindow(anchorToStatusItem: false)
+        } else {
+            checkLocal()
+            windowState.activeTab = .overview
+            presentMainWindow(anchorToStatusItem: true)
+        }
     }
     private func display() {
-        guard setupWindow == nil, !confirming else {return}
-        panel.contentView?.layoutSubtreeIfNeeded()
-        if let v=panel.contentView {panel.setContentSize(NSSize(width:420,height:max(366,v.fittingSize.height)))}
-        if let b=button.button, let win=b.window, let screen=win.screen {
-            let p=win.convertToScreen(b.convert(b.bounds,to:nil))
-            let x=min(max(p.midX-panel.frame.width/2,screen.visibleFrame.minX+8),screen.visibleFrame.maxX-panel.frame.width-8)
-            panel.setFrameTopLeftPoint(NSPoint(x:x,y:min(screen.visibleFrame.maxY,p.minY)-6))
-        } else {panel.center()}
-        panel.orderFrontRegardless()
+        presentMainWindow(anchorToStatusItem: true)
+    }
+    private func syncWindowSize() {
+        guard mainWindow != nil else { return }
+        programmaticMove = true
+        defer { programmaticMove = false }
+        let topLeft = NSPoint(x: mainWindow.frame.minX, y: mainWindow.frame.maxY)
+        if windowState.firstRun {
+            mainWindow.contentView?.layoutSubtreeIfNeeded()
+            if let v = mainWindow.contentView {
+                let sz = v.fittingSize
+                mainWindow.setContentSize(NSSize(width: max(452, sz.width), height: max(440, sz.height)))
+            }
+        } else {
+            mainWindow.setContentSize(NSSize(width: MainWindowLayout.width, height: MainWindowLayout.height))
+        }
+        if mainWindow.isVisible {
+            mainWindow.setFrameTopLeftPoint(topLeft)
+            lastAnchorTopLeft = NSPoint(x: mainWindow.frame.minX, y: mainWindow.frame.maxY)
+        }
+    }
+    private func presentMainWindow(anchorToStatusItem: Bool) {
+        guard !confirming else { return }
+        let wasVisible = mainWindow.isVisible
+        if !wasVisible {
+            programmaticMove = true
+            defer { programmaticMove = false }
+            if windowState.firstRun {
+                mainWindow.contentView?.layoutSubtreeIfNeeded()
+                if let v = mainWindow.contentView {
+                    let sz = v.fittingSize
+                    mainWindow.setContentSize(NSSize(width: max(452, sz.width), height: max(440, sz.height)))
+                }
+            } else {
+                mainWindow.setContentSize(NSSize(width: MainWindowLayout.width, height: MainWindowLayout.height))
+            }
+            if anchorToStatusItem && !windowState.firstRun,
+               let b = button.button, let win = b.window, let screen = win.screen {
+                let p = win.convertToScreen(b.convert(b.bounds, to: nil))
+                let x = min(max(p.midX - mainWindow.frame.width / 2, screen.visibleFrame.minX + 8),
+                            screen.visibleFrame.maxX - mainWindow.frame.width - 8)
+                mainWindow.setFrameTopLeftPoint(NSPoint(x: x, y: min(screen.visibleFrame.maxY, p.minY) - 6))
+                userDetached = false
+                autoDismissOnBlur = (windowState.activeTab == .overview)
+            } else {
+                mainWindow.center()
+                userDetached = true
+                autoDismissOnBlur = false
+            }
+            lastAnchorTopLeft = NSPoint(x: mainWindow.frame.minX, y: mainWindow.frame.maxY)
+        } else if !anchorToStatusItem {
+            userDetached = true
+            autoDismissOnBlur = false
+        }
+        if windowState.activeTab != .settings && !windowState.firstRun {
+            mainWindow.makeFirstResponder(nil)
+        }
+        orderMainWindowFront()
+    }
+    private func orderMainWindowFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        mainWindow.makeKeyAndOrderFront(nil)
     }
     private func refresh(show:Bool=false) {
         let useCLI = model.codeStage.issue || (model.stage == .idle && model.codeStage != .idle)
@@ -271,9 +389,13 @@ import SystemConfiguration
         image?.isTemplate=true
         button.button?.image=image
         button.button?.toolTip="Claude US " + appVersion + " · " + title
-        if show || panel.isVisible {
+        if show {
             DispatchQueue.main.async { [weak self] in
-                if let self, show || self.panel.isVisible { self.display() }
+                guard let self, !self.windowState.firstRun else { return }
+                if !self.mainWindow.isVisible {
+                    self.windowState.activeTab = .overview
+                    self.presentMainWindow(anchorToStatusItem: true)
+                }
             }
         }
     }
@@ -374,7 +496,7 @@ import SystemConfiguration
         DispatchQueue.main.asyncAfter(deadline:.now()+0.15) { [weak self] in self?.checkLocal() }
     }
     @objc private func localTick() {
-        if watching || model.busy || model.stage == .starting || setupWindow != nil || panel.isVisible || retry != nil {
+        if watching || model.busy || model.stage == .starting || mainWindow.isVisible || retry != nil {
             checkLocal()
             return
         }
@@ -637,7 +759,7 @@ import SystemConfiguration
                 self.review(target,accepted,manual:false)
                 if self.model.stage == .live && !self.model.codeStage.issue {
                     try await Task.sleep(nanoseconds:1_700_000_000)
-                    if self.revision==rev && self.model.stage == .live && !self.model.codeStage.issue {self.panel.orderOut(nil)}
+                    if self.revision==rev && self.model.stage == .live && !self.model.codeStage.issue && self.windowState.activeTab == .overview {self.hideMainWindow()}
                 }
             } catch {
                 guard !Task.isCancelled, rev==self.revision else {return}

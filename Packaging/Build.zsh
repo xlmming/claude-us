@@ -17,7 +17,7 @@ cp Sources/Info.plist "$app/Contents/Info.plist"
 cd Sources
 for a in arm64 x86_64; do
     opts=(-target "$a-apple-macosx14.0" -O -whole-module-optimization -swift-version 5 -file-prefix-map "$PWD=Sources" -file-prefix-map "$HOME=/home/user" -Xlinker -no_adhoc_codesign)
-    /usr/bin/swiftc "$opts[@]" -module-name ClaudeUS Core.swift CheckProcess.swift CodeState.swift FileAccess.swift Installation.swift CLIUpdate.swift AppUpdate.swift UpdateView.swift Settings.swift AccessView.swift CodeMonitor.swift Panel.swift Launcher.swift -o "$build/gui-$a"
+    /usr/bin/swiftc "$opts[@]" -module-name ClaudeUS Core.swift CheckProcess.swift CodeState.swift FileAccess.swift Installation.swift CLIUpdate.swift AppUpdate.swift UpdateView.swift Settings.swift AccessView.swift CodeMonitor.swift Panel.swift MainWindowView.swift Launcher.swift -o "$build/gui-$a"
     /usr/bin/swiftc "$opts[@]" -module-name ClaudeUSGate Core.swift CheckProcess.swift CodeState.swift FileAccess.swift CLIRetry.swift CodeGate.swift -o "$build/gate-$a"
 done
 /usr/bin/lipo -create "$build/gui-arm64" "$build/gui-x86_64" -output "$app/Contents/MacOS/Claude US"

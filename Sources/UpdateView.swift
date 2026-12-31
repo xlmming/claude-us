@@ -23,6 +23,8 @@ struct UpdateView: View {
         case failed(String)
     }
 
+    let embedded: Bool
+    let onBusyChange: (Bool) -> Void
     let onClose: () -> Void
     private let accent = Color(red: 0.76, green: 0.33, blue: 0.19)
     private let okGreen = Color(red: 0.06, green: 0.56, blue: 0.39)
@@ -65,7 +67,11 @@ struct UpdateView: View {
         }
     }
 
-    init(autoCheck: Bool = true, onClose: @escaping () -> Void) {
+    init(autoCheck: Bool = true, embedded: Bool = false,
+         onBusyChange: @escaping (Bool) -> Void = { _ in },
+         onClose: @escaping () -> Void) {
+        self.embedded = embedded
+        self.onBusyChange = onBusyChange
         self.onClose = onClose
         let candidates = Install.candidates
         let ver = try? selectedVersion()
@@ -127,29 +133,101 @@ struct UpdateView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            // Header
-            HStack(spacing: 12) {
-                Image(nsImage: NSApplication.shared.applicationIconImage)
-                    .resizable().frame(width: 50, height: 50)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("软件更新").font(.system(size: 20, weight: .semibold))
-                    let buildText = AppUpdate.currentBuild.isEmpty ? "" : " (Build \(AppUpdate.currentBuild))"
-                    Text("Claude US \(AppUpdate.currentVersion())\(buildText)  ·  GitHub Releases")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+        let anyBusy = appBusy || cliBusy || gateSyncing
+        VStack(alignment: .leading, spacing: embedded ? 0 : 14) {
+            if embedded {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        appUpdateCard
+                        cliUpdateCard
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 16)
+                    .padding(.bottom, 12)
                 }
-                Spacer()
-                Link("发布页", destination: githubReleasesURL)
-                    .font(.callout)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                Divider()
+                HStack {
+                    Text("不会自动启动 Claude 桌面版，不修改个人资料。")
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("返回总览") {
+                        cleanupAndClose()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(anyBusy)
+                }
+                .controlSize(.large)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+            } else {
+                // Header
+                HStack(spacing: 12) {
+                    Image(nsImage: NSApplication.shared.applicationIconImage)
+                        .resizable().frame(width: 50, height: 50)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("软件更新").font(.system(size: 20, weight: .semibold))
+                        let buildText = AppUpdate.currentBuild.isEmpty ? "" : " (Build \(AppUpdate.currentBuild))"
+                        Text("Claude US \(AppUpdate.currentVersion())\(buildText)  ·  GitHub Releases")
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Link("发布页", destination: githubReleasesURL)
+                        .font(.callout)
+                }
+
+                Divider()
+                appUpdateCard
+                cliUpdateCard
+                HStack {
+                    Text("不会自动启动 Claude 桌面版，不修改个人资料。")
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("关闭") {
+                        cleanupAndClose()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(anyBusy)
+                }
+                .controlSize(.large)
             }
+        }
+        .padding(embedded ? 0 : 22)
+        .frame(width: embedded ? nil : 512, alignment: .topLeading)
+        .frame(
+            maxWidth: embedded ? .infinity : nil,
+            maxHeight: embedded ? .infinity : nil,
+            alignment: .topLeading
+        )
+        .modifier(StandaloneFixedSize(enabled: !embedded))
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: anyBusy) { _, busy in
+            onBusyChange(busy)
+        }
+        .onAppear {
+            refreshCLIState()
+            if autoCheck, case .idle = appPhase {
+                startAppCheck()
+            }
+        }
+        .onDisappear {
+            onBusyChange(false)
+            cancelAppWork(discardStaged: !keepStagedDMGOnClose)
+            cancelCLIWork()
+        }
+    }
 
-            Divider()
-
+    @ViewBuilder private var appUpdateCard: some View {
             // Card 1: Claude US App Self-Update (GitHub Releases)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Label("Claude US 启动器", systemImage: "globe.americas.fill")
                         .font(.headline).foregroundStyle(.primary)
+                    if embedded {
+                        Link("GitHub 发布页", destination: githubReleasesURL)
+                            .font(.caption)
+                    }
                     Spacer()
                     let badge = appBadge
                     Text(badge.0)
@@ -330,7 +408,9 @@ struct UpdateView: View {
             }
             .padding(14)
             .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
 
+    @ViewBuilder private var cliUpdateCard: some View {
             // Card 2: Official Claude Code CLI Isolated Update
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
@@ -436,34 +516,6 @@ struct UpdateView: View {
             }
             .padding(14)
             .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-
-            // Footer
-            HStack {
-                Text("不会自动启动 Claude 桌面版，不修改个人资料。")
-                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
-                Spacer()
-                Button("关闭") {
-                    cleanupAndClose()
-                }
-                .keyboardShortcut(.cancelAction)
-                .disabled(appBusy || cliBusy || gateSyncing)
-            }
-            .controlSize(.large)
-        }
-        .frame(width: 468)
-        .padding(22)
-        .fixedSize()
-        .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear {
-            refreshCLIState()
-            if autoCheck, case .idle = appPhase {
-                startAppCheck()
-            }
-        }
-        .onDisappear {
-            cancelAppWork(discardStaged: !keepStagedDMGOnClose)
-            cancelCLIWork()
-        }
     }
 
     private func cleanupAndClose() {

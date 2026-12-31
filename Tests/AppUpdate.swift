@@ -246,7 +246,8 @@ import SwiftUI
             }
             print("PASS A5d active CLI session prevented gate overwrite while atomic app swap succeeded")
 
-            // A6: UpdateView SwiftUI render check
+            // A6: UpdateView + Unified MainWindowView render check (all 4 tabs)
+            AppUpdate.testHooks.currentVersion = nil
             _ = NSApplication.shared
             NSApp.setActivationPolicy(.accessory)
             let updateHost = NSHostingView(rootView: UpdateView(autoCheck: false) {})
@@ -268,7 +269,39 @@ import SwiftUI
                 exit(66)
             }
             try png.write(to: URL(fileURLWithPath: home + "/../update-view-dark.png"))
-            print("PASS A6 UpdateView rendered cleanly", updateHost.fittingSize)
+            let m = Model()
+            m.ip = "192.0.2.10"
+            m.checked = Date()
+            m.codeProfile = CodeProfile.name
+            m.fileStatus = "文件保护 · 0 个目录"
+            m.codeDetail = "Liming Code 自动接入 · 每次启动前单独核验"
+            let ws = WindowState()
+            ws.settingsPolicy = Policy(expectedIPv4: "192.0.2.10", approvedBuild: "test")
+            for tab in AppTab.allCases {
+                ws.activeTab = tab
+                let mainHost = NSHostingView(rootView: MainWindowView(model: m, state: ws, autoCheckUpdates: false))
+                let mw = MainWindow(contentRect: NSRect(x: 0, y: 0, width: MainWindowLayout.width, height: MainWindowLayout.height),
+                                    styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+                mw.appearance = NSAppearance(named: .darkAqua)
+                mw.titleVisibility = .hidden
+                mw.titlebarAppearsTransparent = true
+                mw.level = .normal
+                mw.contentView = mainHost
+                mw.setContentSize(NSSize(width: MainWindowLayout.width, height: MainWindowLayout.height))
+                mainHost.layoutSubtreeIfNeeded()
+                guard mw.level == .normal,
+                      abs(mainHost.frame.width - MainWindowLayout.width) < 2,
+                      abs(mainHost.frame.height - MainWindowLayout.height) < 2,
+                      let mrep = mainHost.bitmapImageRepForCachingDisplay(in: mainHost.bounds) else {
+                    print("FAIL A6 MainWindowView render", tab, mainHost.frame.size)
+                    exit(67)
+                }
+                mainHost.cacheDisplay(in: mainHost.bounds, to: mrep)
+                if let mpng = mrep.representation(using: .png, properties: [:]) {
+                    try mpng.write(to: URL(fileURLWithPath: home + "/../main-\(tab.rawValue)-dark.png"))
+                }
+            }
+            print("PASS A6 UpdateView and unified MainWindowView (all 4 tabs exact 480x600, normal window level) rendered cleanly", updateHost.fittingSize)
             exit(0)
         } catch {
             print("FAIL AppUpdateTests error:", error)
